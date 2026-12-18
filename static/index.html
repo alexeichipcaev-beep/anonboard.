@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#101117">
+  <meta name="description" content="Анонимный форум без регистрации. Темы, ответы и свободное общение.">
+  <title>Шёпот — анонимный форум</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <div class="ambient ambient-one"></div><div class="ambient ambient-two"></div>
+  <header class="topbar">
+    <a class="brand" href="#home" aria-label="Шёпот — на главную">
+      <span class="brand-mark"><span></span><span></span><span></span></span>
+      <span class="brand-name">шёпот<span class="brand-dot">.</span></span>
+    </a>
+    <div class="topbar-center"><span class="live-dot"></span><span>СЕТЬ ОТКРЫТА</span><span class="topbar-divider">/</span><span class="mono" id="online-label">анонимно · без аккаунтов</span></div>
+    <div class="topbar-right"><span class="privacy-pill"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.5 13 3.4v4.1c0 3.1-2.1 5.6-5 7-2.9-1.4-5-3.9-5-7V3.4L8 1.5Z"/><path d="m5.8 7.8 1.5 1.5 3-3"/></svg> БЕЗ РЕГИСТРАЦИИ</span><button class="icon-button" id="about-button" title="О форуме" aria-label="О форуме">?</button></div>
+  </header>
+
+  <div class="app-shell">
+    <aside class="sidebar">
+      <div class="sidebar-label">ПРОСТРАНСТВО</div>
+      <button class="home-link active" data-board=""><span class="nav-symbol">⌂</span><span>Все обсуждения</span><span class="nav-arrow">↗</span></button>
+      <div class="sidebar-label boards-label">ДОСКИ <span class="label-line"></span></div>
+      <nav class="board-nav" id="board-nav" aria-label="Разделы форума"></nav>
+      <div class="sidebar-spacer"></div>
+      <div class="side-card">
+        <div class="side-card-icon">✳</div>
+        <div class="side-card-title">Твои слова — твой след?</div>
+        <p>Здесь не нужны имя, почта или профиль. Пиши от лица анонима.</p>
+        <div class="side-card-foot"><span class="tiny-dot"></span> ПУБЛИКАЦИЯ ОТКРЫТА</div>
+      </div>
+      <div class="sidebar-bottom"><span>v1.0</span><span>СДЕЛАНО ДЛЯ СЛОВ</span></div>
+    </aside>
+
+    <main class="main-content">
+      <section class="hero" id="hero">
+        <div class="hero-copy">
+          <div class="eyebrow"><span class="eyebrow-dash"></span> МЕСТО БЕЗ ИМЁН</div>
+          <h1>Говори свободно.<br><em>Оставайся собой.</em></h1>
+          <p>Анонимные обсуждения без аккаунтов и лишних вопросов.<br class="desktop-break"> Одна мысль может начать большой разговор.</p>
+          <div class="hero-actions"><button class="primary-button" id="new-thread-button"><span>＋</span> Создать тему</button><span class="hero-note"><span class="keyboard-key">⌘</span> Никакой регистрации</span></div>
+        </div>
+        <div class="hero-art" aria-hidden="true">
+          <div class="orbit orbit-a"></div><div class="orbit orbit-b"></div>
+          <div class="orbit-core"><div class="core-glyph">ш<span>.</span></div><div class="core-ring"></div></div>
+          <div class="orbit-tag tag-top"><span class="tag-dot"></span> NO ACCOUNT</div>
+          <div class="orbit-tag tag-bottom">SAY WHAT YOU THINK <span>↗</span></div>
+          <div class="floating-note note-a">// без имени</div><div class="floating-note note-b">[ твой голос ]</div>
+        </div>
+        <div class="hero-index"><span>01</span><span class="index-line"></span><span>05 ДОСОК</span></div>
+      </section>
+
+      <section class="content-section">
+        <div class="section-heading">
+          <div><div class="eyebrow section-eyebrow"><span class="eyebrow-dash"></span> ОБЩИЙ ПОТОК</div><h2 id="section-title">Последние обсуждения<span class="heading-period">.</span></h2></div>
+          <div class="section-meta"><span class="meta-pulse"></span><span id="thread-count">ЗАГРУЖАЕМ…</span></div>
+        </div>
+        <div class="toolbar">
+          <div class="search-box"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.8" cy="8.8" r="5.8"/><path d="m13.2 13.2 4.2 4.2"/></svg><input id="search-input" type="search" placeholder="Найти тему или слово…" autocomplete="off"><span class="search-shortcut">/</span></div>
+          <div class="toolbar-right"><span class="sort-label">СОРТИРОВКА</span><button class="sort-button active" data-sort="bumped">Активные</button><button class="sort-button" data-sort="new">Новые</button></div>
+        </div>
+        <div id="feed" class="feed" aria-live="polite"><div class="loading-state"><span class="loader"></span> Подключаемся к обсуждениям…</div></div>
+        <div class="feed-footer"><span class="footer-mark">✳</span><span>КОНЕЦ ЛЕНТЫ — НАЧАЛО ЧЕГО-ТО НОВОГО</span><button id="refresh-button" class="refresh-button">Обновить ↻</button></div>
+      </section>
+      <footer class="main-footer"><span>ШЁПОТ © 2026</span><span>ПИШИ. ЧИТАЙ. НЕ НУЖНО ПРЕДСТАВЛЯТЬСЯ.</span><button id="rules-button">ПРАВИЛА СООБЩЕСТВА ↗</button></footer>
+    </main>
+  </div>
+
+  <div class="modal-backdrop" id="compose-modal" hidden>
+    <section class="modal compose-modal" role="dialog" aria-modal="true" aria-labelledby="compose-title">
+      <div class="modal-top"><span class="modal-kicker">НОВАЯ ПУБЛИКАЦИЯ / 001</span><button class="close-button" data-close="compose-modal" aria-label="Закрыть">×</button></div>
+      <h2 id="compose-title">Начни разговор<span class="heading-period">.</span></h2>
+      <p class="modal-intro">Без имени. Без профиля. Просто то, что хочется сказать.</p>
+      <form id="compose-form">
+        <label class="field-label" for="compose-board">ДОСКА</label><select id="compose-board" required></select>
+        <label class="field-label" for="compose-title-input">ЗАГОЛОВОК</label><input id="compose-title-input" maxlength="100" placeholder="О чём поговорим?" required minlength="3">
+        <div class="field-label-row"><label class="field-label" for="compose-body">СООБЩЕНИЕ</label><span class="field-hint">до 4000 символов</span></div><textarea id="compose-body" maxlength="4000" rows="6" placeholder="Напиши свою мысль…" required minlength="2"></textarea>
+        <div class="compose-foot"><span class="anonymous-indicator"><span class="tiny-dot"></span> ПУБЛИКУЕТСЯ КАК АНОНИМ</span><button class="primary-button" type="submit"><span>↗</span> Опубликовать</button></div>
+        <div class="form-error" id="compose-error" role="alert"></div>
+      </form>
+    </section>
+  </div>
+
+  <div class="modal-backdrop" id="info-modal" hidden>
+    <section class="modal info-modal" role="dialog" aria-modal="true" aria-labelledby="info-title">
+      <div class="modal-top"><span class="modal-kicker">КОРОТКО О ПРОСТРАНСТВЕ</span><button class="close-button" data-close="info-modal" aria-label="Закрыть">×</button></div>
+      <h2 id="info-title">Анонимность —<br><em>не вседозволенность.</em></h2>
+      <p>Шёпот — открытый текстовый форум. Читать и писать можно без регистрации, имени, почты и профиля. Публикации не показывают личность автора.</p>
+      <div class="info-points"><div><b>01</b><span>Не указывай в сообщениях личные данные — свои или чужие.</span></div><div><b>02</b><span>Запрещены угрозы, травля, незаконный контент и публикация чужих приватных данных.</span></div><div><b>03</b><span>Кнопка «Пожаловаться» отправляет публикацию на модерацию.</span></div></div>
+      <div class="privacy-note"><span>◇</span><span>IP-адрес не записывается в базу публикаций. Для защиты от спама адрес временно используется в оперативной памяти сервера и не сохраняется.</span></div>
+      <button class="primary-button full-button" data-close="info-modal">Понятно</button>
+    </section>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+</body>
+</html>
