@@ -6,14 +6,15 @@ from pathlib import Path
 import json
 import os
 import re
-import sqlite3
+import psycopg
+from psycopg.rows import dict_row
 import time
 import secrets
 from datetime import datetime, timezone
 
 ROOT = Path(__file__).resolve().parent
 STATIC = ROOT / "static"
-DB_PATH = Path(os.environ.get("ANONBOARD_DB", ROOT / "anonboard.sqlite3"))
+DATABASE_URL = os.environ.get("DATABASE_URL", "").strip()
 HOST = os.environ.get("HOST", "0.0.0.0")
 PORT = int(os.environ.get("PORT", "8000"))
 ADMIN_TOKEN = os.environ.get("ANONBOARD_ADMIN_TOKEN", "")
@@ -36,44 +37,18 @@ def now_iso():
 
 
 def connect():
-    conn = sqlite3.connect(DB_PATH, timeout=10)
-    conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA foreign_keys = ON")
-    return conn
+    if not DATABASE_URL:
+        raise RuntimeError("DATABASE_URL is not configured")
+    return psycopg.connect(
+        DATABASE_URL,
+        row_factory=dict_row,
+        connect_timeout=10
+    )
 
 
 def init_db():
-    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
     with connect() as db:
-        db.executescript("""
-        CREATE TABLE IF NOT EXISTS threads (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            board TEXT NOT NULL,
-            title TEXT NOT NULL,
-            body TEXT NOT NULL,
-            created_at TEXT NOT NULL,
-            bumped_at TEXT NOT NULL,
-            replies_count INTEGER NOT NULL DEFAULT 0,
-            deleted INTEGER NOT NULL DEFAULT 0
-        );
-        CREATE TABLE IF NOT EXISTS replies (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            thread_id INTEGER NOT NULL REFERENCES threads(id) ON DELETE CASCADE,
-            body TEXT NOT NULL,
-            created_at TEXT NOT NULL,
-            deleted INTEGER NOT NULL DEFAULT 0
-        );
-        CREATE TABLE IF NOT EXISTS reports (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            item_type TEXT NOT NULL,
-            item_id INTEGER NOT NULL,
-            reason TEXT NOT NULL,
-            created_at TEXT NOT NULL,
-            resolved INTEGER NOT NULL DEFAULT 0
-        );
-        CREATE INDEX IF NOT EXISTS idx_threads_board_bump ON threads(board, bumped_at DESC);
-        CREATE INDEX IF NOT EXISTS idx_replies_thread ON replies(thread_id, id);
-        """)
+        db.execute("SELECT 1")
 
 
 def clean_text(value, max_len):
@@ -163,25 +138,25 @@ class Handler(BaseHTTPRequestHandler):
             sql = "SELECT * FROM threads WHERE deleted=0"
             args = []
             if board:
-                sql += " AND board=?"; args.append(board)
+                sql += " AND board=%s"; args.append(board)
             if search:
-                sql += " AND (title LIKE ? OR body LIKE ?)"; args.extend([f"%{search}%", f"%{search}%"])
+                sql += " AND (title LIKE %s OR body LIKE %s)"; args.extend([f"%{search}%", f"%{search}%"])
             sql += " ORDER BY " + ("created_at DESC" if sort == "new" else "bumped_at DESC") + " LIMIT 80"
             with connect() as db:
                 rows = db.execute(sql, args).fetchall()
                 items = []
                 for r in rows:
-                    last = db.execute("SELECT body FROM replies WHERE thread_id=? AND deleted=0 ORDER BY id DESC LIMIT 1", (r["id"],)).fetchone()
+                    last = db.execute("SELECT body FROM replies WHERE thread_id=%s AND deleted=0 ORDER BY id DESC LIMIT 1", (r["id"],)).fetchone()
                     items.append({**dict(r), "last_reply": last["body"] if last else None})
             return self.send_json(200, items)
         match = re.fullmatch(r"/api/threads/(\d+)", path)
         if match:
             tid = int(match.group(1))
             with connect() as db:
-                thread = db.execute("SELECT * FROM threads WHERE id=? AND deleted=0", (tid,)).fetchone()
+                thread = db.execute("SELECT * FROM threads WHERE id=%s AND deleted=0", (tid,)).fetchone()
                 if not thread:
                     return self.send_json(404, {"error": "Тема не найдена"})
-                replies = db.execute("SELECT id, thread_id, body, created_at FROM replies WHERE thread_id=? AND deleted=0 ORDER BY id ASC", (tid,)).fetchall()
+                replies = db.execute("SELECT id, thread_id, body, created_at FROM replies WHERE thread_id=%s AND deleted=0 ORDER BY id ASC", (tid,)).fetchall()
             return self.send_json(200, {"thread": dict(thread), "replies": [dict(r) for r in replies]})
         if path == "/api/admin/reports":
             if not ADMIN_TOKEN or not secrets.compare_digest(self.headers.get("X-Admin-Token", ""), ADMIN_TOKEN):
@@ -224,8 +199,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json(400, {"error": "Заголовок — минимум 3 символа, сообщение — минимум 2"})
             stamp = now_iso()
             with connect() as db:
-                cur = db.execute("INSERT INTO threads(board,title,body,created_at,bumped_at) VALUES(?,?,?,?,?)", (board, title, body, stamp, stamp))
-                tid = cur.lastrowid
+                cur = db.execute("INSERT INTO threads(board,title,body,created_at,bumped_at) VALUES(%s,%s,%s,%s,%s) RETURNING id", (board, title, body, stamp, stamp))
+                tid = cur.fetchone()["id"]
             return self.send_json(201, {"id": tid})
         match = re.fullmatch(r"/api/threads/(\d+)/replies", path)
         if match:
@@ -241,11 +216,11 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json(400, {"error": "Сообщение слишком короткое"})
             tid = int(match.group(1)); stamp = now_iso()
             with connect() as db:
-                exists = db.execute("SELECT id FROM threads WHERE id=? AND deleted=0", (tid,)).fetchone()
+                exists = db.execute("SELECT id FROM threads WHERE id=%s AND deleted=0", (tid,)).fetchone()
                 if not exists:
                     return self.send_json(404, {"error": "Тема не найдена"})
-                db.execute("INSERT INTO replies(thread_id,body,created_at) VALUES(?,?,?)", (tid, body, stamp))
-                db.execute("UPDATE threads SET replies_count=replies_count+1,bumped_at=? WHERE id=?", (stamp, tid))
+                db.execute("INSERT INTO replies(thread_id,body,created_at) VALUES(%s,%s,%s)", (tid, body, stamp))
+                db.execute("UPDATE threads SET replies_count=replies_count+1,bumped_at=%s WHERE id=%s", (stamp, tid))
             return self.send_json(201, {"ok": True})
         if path == "/api/reports":
             wait = self.rate_check("report")
@@ -265,12 +240,12 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json(400, {"error": "Некорректная жалоба"})
             with connect() as db:
                 if item_type == "thread":
-                    exists = db.execute("SELECT id FROM threads WHERE id=? AND deleted=0", (item_id,)).fetchone()
+                    exists = db.execute("SELECT id FROM threads WHERE id=%s AND deleted=0", (item_id,)).fetchone()
                 else:
-                    exists = db.execute("SELECT id FROM replies WHERE id=? AND deleted=0", (item_id,)).fetchone()
+                    exists = db.execute("SELECT id FROM replies WHERE id=%s AND deleted=0", (item_id,)).fetchone()
                 if not exists:
                     return self.send_json(404, {"error": "Публикация не найдена"})
-                db.execute("INSERT INTO reports(item_type,item_id,reason,created_at) VALUES(?,?,?,?)", (item_type, item_id, reason, now_iso()))
+                db.execute("INSERT INTO reports(item_type,item_id,reason,created_at) VALUES(%s,%s,%s,%s)", (item_type, item_id, reason, now_iso()))
             return self.send_json(201, {"ok": True})
         # Minimal moderation endpoints. Configure ANONBOARD_ADMIN_TOKEN before using them.
         if path == "/api/admin/delete":
@@ -283,15 +258,15 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json(400, {"error": "Некорректный запрос"})
             with connect() as db:
                 if item_type == "thread":
-                    db.execute("UPDATE threads SET deleted=1 WHERE id=?", (item_id,))
+                    db.execute("UPDATE threads SET deleted=1 WHERE id=%s", (item_id,))
                 elif item_type == "reply":
-                    row = db.execute("SELECT thread_id FROM replies WHERE id=? AND deleted=0", (item_id,)).fetchone()
+                    row = db.execute("SELECT thread_id FROM replies WHERE id=%s AND deleted=0", (item_id,)).fetchone()
                     if row:
-                        db.execute("UPDATE replies SET deleted=1 WHERE id=?", (item_id,))
-                        db.execute("UPDATE threads SET replies_count=MAX(0,replies_count-1) WHERE id=?", (row["thread_id"],))
+                        db.execute("UPDATE replies SET deleted=1 WHERE id=%s", (item_id,))
+                        db.execute("UPDATE threads SET replies_count=GREATEST(0,replies_count-1) WHERE id=%s", (row["thread_id"],))
                 else:
                     return self.send_json(400, {"error": "Тип должен быть thread или reply"})
-                db.execute("UPDATE reports SET resolved=1 WHERE item_type=? AND item_id=?", (item_type, item_id))
+                db.execute("UPDATE reports SET resolved=1 WHERE item_type=%s AND item_id=%s", (item_type, item_id))
             return self.send_json(200, {"ok": True})
         return self.send_json(404, {"error": "Маршрут не найден"})
 
@@ -303,7 +278,7 @@ def main():
     init_db()
     httpd = ThreadingHTTPServer((HOST, PORT), Handler)
     print(f"Anonboard is running at http://{HOST}:{PORT}")
-    print("No registration. Posts are stored in SQLite. Access logs are disabled.")
+    print("No registration. Posts are stored in PostgreSQL. Access logs are disabled.")
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:
