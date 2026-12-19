@@ -14,7 +14,7 @@ from datetime import datetime, timezone
 ROOT = Path(__file__).resolve().parent
 STATIC = ROOT / "static"
 DB_PATH = Path(os.environ.get("ANONBOARD_DB", ROOT / "anonboard.sqlite3"))
-HOST = os.environ.get("HOST", "127.0.0.1")
+HOST = os.environ.get("HOST", "0.0.0.0")
 PORT = int(os.environ.get("PORT", "8000"))
 ADMIN_TOKEN = os.environ.get("ANONBOARD_ADMIN_TOKEN", "")
 TRUST_PROXY = os.environ.get("ANONBOARD_TRUST_PROXY", "0") == "1"
