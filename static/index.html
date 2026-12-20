@@ -3,9 +3,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#101117">
+  <meta name="theme-color" content="#080808">
   <meta name="description" content="Анонимный форум без регистрации. Темы, ответы и свободное общение.">
-  <title>Шёпот — анонимный форум</title>
+  <title>Faceless — anonymous community</title>
   <link rel="stylesheet" href="/styles.css">
   <script src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit" defer></script>
   <script src="/app.js" defer></script>
@@ -13,9 +13,9 @@
 <body>
   <div class="ambient ambient-one"></div><div class="ambient ambient-two"></div>
   <header class="topbar">
-    <a class="brand" href="#home" aria-label="Шёпот — на главную">
-      <span class="brand-mark"><span></span><span></span><span></span></span>
-      <span class="brand-name">шёпот<span class="brand-dot">.</span></span>
+    <a class="brand" href="#home" aria-label="Faceless — на главную">
+      <img class="brand-logo" src="/faceless-logo.png" alt="">
+      <span class="brand-name">Faceless</span>
     </a>
     <div class="topbar-center"><span class="live-dot"></span><span>СЕТЬ ОТКРЫТА</span><span class="topbar-divider">/</span><span class="mono" id="online-label">анонимно · без аккаунтов</span></div>
     <div class="topbar-right"><span class="privacy-pill"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.5 13 3.4v4.1c0 3.1-2.1 5.6-5 7-2.9-1.4-5-3.9-5-7V3.4L8 1.5Z"/><path d="m5.8 7.8 1.5 1.5 3-3"/></svg> БЕЗ РЕГИСТРАЦИИ</span><button class="icon-button" id="about-button" title="О форуме" aria-label="О форуме">?</button></div>
@@ -45,13 +45,7 @@
           <p>Анонимные обсуждения без аккаунтов и лишних вопросов.<br class="desktop-break"> Одна мысль может начать большой разговор.</p>
           <div class="hero-actions"><button class="primary-button" id="new-thread-button"><span>＋</span> Создать тему</button><span class="hero-note"><span class="keyboard-key">⌘</span> Никакой регистрации</span></div>
         </div>
-        <div class="hero-art" aria-hidden="true">
-          <div class="orbit orbit-a"></div><div class="orbit orbit-b"></div>
-          <div class="orbit-core"><div class="core-glyph">ш<span>.</span></div><div class="core-ring"></div></div>
-          <div class="orbit-tag tag-top"><span class="tag-dot"></span> NO ACCOUNT</div>
-          <div class="orbit-tag tag-bottom">SAY WHAT YOU THINK <span>↗</span></div>
-          <div class="floating-note note-a">// без имени</div><div class="floating-note note-b">[ твой голос ]</div>
-        </div>
+
         <div class="hero-index"><span>01</span><span class="index-line"></span><span>05 ДОСОК</span></div>
       </section>
 
@@ -67,7 +61,7 @@
         <div id="feed" class="feed" aria-live="polite"><div class="loading-state"><span class="loader"></span> Подключаемся к обсуждениям…</div></div>
         <div class="feed-footer"><span class="footer-mark">✳</span><span>КОНЕЦ ЛЕНТЫ — НАЧАЛО ЧЕГО-ТО НОВОГО</span><button id="refresh-button" class="refresh-button">Обновить ↻</button></div>
       </section>
-      <footer class="main-footer"><span>ШЁПОТ © 2026</span><span>ПИШИ. ЧИТАЙ. НЕ НУЖНО ПРЕДСТАВЛЯТЬСЯ.</span><button id="rules-button">ПРАВИЛА СООБЩЕСТВА ↗</button></footer>
+      <footer class="main-footer"><span>FACELESS © 2026</span><span>ПИШИ. ЧИТАЙ. НЕ НУЖНО ПРЕДСТАВЛЯТЬСЯ.</span><button id="rules-button">ПРАВИЛА СООБЩЕСТВА ↗</button></footer>
     </main>
   </div>
 
@@ -90,7 +84,7 @@
     <section class="modal info-modal" role="dialog" aria-modal="true" aria-labelledby="info-title">
       <div class="modal-top"><span class="modal-kicker">КОРОТКО О ПРОСТРАНСТВЕ</span><button class="close-button" data-close="info-modal" aria-label="Закрыть">×</button></div>
       <h2 id="info-title">Анонимность —<br><em>не вседозволенность.</em></h2>
-      <p>Шёпот — открытый текстовый форум. Читать и писать можно без регистрации, имени, почты и профиля. Публикации не показывают личность автора.</p>
+      <p>Faceless — открытое анонимное сообщество. Читать и писать можно без регистрации, имени, почты и профиля. Публикации не показывают личность автора.</p>
       <div class="info-points"><div><b>01</b><span>Не указывай в сообщениях личные данные — свои или чужие.</span></div><div><b>02</b><span>Запрещены угрозы, травля, незаконный контент и публикация чужих приватных данных.</span></div><div><b>03</b><span>Кнопка «Пожаловаться» отправляет публикацию на модерацию.</span></div></div>
       <div class="privacy-note"><span>◇</span><span>IP-адрес не записывается в базу публикаций. Для защиты от спама адрес временно используется в оперативной памяти сервера и не сохраняется.</span></div>
       <button class="primary-button full-button" data-close="info-modal">Понятно</button>
