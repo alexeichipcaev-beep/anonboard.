@@ -21,53 +21,71 @@ const TURNSTILE_SITE_KEY = '0x4AAAAAAG4IO7JZM8bN9FL0';
   };
 let turnstileWidgetId = null;
 let turnstilePending = null;
+let turnstileToken = null;
+let turnstileTokenAt = 0;
 
 function getTurnstileToken() {
-  return new Promise((resolve, reject) => {
-    if (!window.turnstile) {
-      reject(new Error('Cloudflare ещё загружается. Попробуй снова.'));
-      return;
-    }
-    if (turnstilePending) {
-      reject(new Error('Проверка уже выполняется.'));
-      return;
-    }
+  if (turnstileToken && Date.now() - turnstileTokenAt < 240000) {
+    const token = turnstileToken;
+    turnstileToken = null;
+    return Promise.resolve(token);
+  }
 
-    turnstilePending = { resolve, reject };
+  if (turnstilePending) return turnstilePending.promise;
 
-    try {
-      if (turnstileWidgetId === null) {
-        turnstileWidgetId = window.turnstile.render(
-          '#turnstile-container',
-          {
-            sitekey: TURNSTILE_SITE_KEY,
-            execution: 'execute',
-            appearance: 'interaction-only',
-            callback: token => {
-              const pending = turnstilePending;
-              turnstilePending = null;
-              if (pending) pending.resolve(token);
-            },
-            'error-callback': () => {
-              const pending = turnstilePending;
-              turnstilePending = null;
-              if (pending) pending.reject(new Error('Ошибка проверки Cloudflare.'));
-            },
-            'expired-callback': () => {
-              const pending = turnstilePending;
-              turnstilePending = null;
-              if (pending) pending.reject(new Error('Проверка истекла. Попробуй снова.'));
-            }
-          }
-        );
-      }
+  if (!window.turnstile) {
+    return Promise.reject(new Error('Cloudflare ещё загружается. Попробуй снова.'));
+  }
 
-      window.turnstile.execute(turnstileWidgetId);
-    } catch (error) {
-      turnstilePending = null;
-      reject(error);
-    }
+  let resolvePending;
+  let rejectPending;
+  const promise = new Promise((resolve, reject) => {
+    resolvePending = resolve;
+    rejectPending = reject;
   });
+
+  turnstilePending = { promise, reject: rejectPending };
+
+  try {
+    if (turnstileWidgetId === null) {
+      turnstileWidgetId = window.turnstile.render(
+        '#turnstile-container',
+        {
+          sitekey: TURNSTILE_SITE_KEY,
+          execution: 'execute',
+          appearance: 'interaction-only',
+          callback: token => {
+            turnstileToken = token;
+            turnstileTokenAt = Date.now();
+            turnstilePending = null;
+            resolvePending(token);
+          },
+          'error-callback': () => {
+            turnstilePending = null;
+            rejectPending(new Error('Ошибка проверки Cloudflare.'));
+          },
+          'expired-callback': () => {
+            turnstileToken = null;
+            turnstilePending = null;
+            rejectPending(new Error('Проверка истекла. Попробуй снова.'));
+          }
+        }
+      );
+    }
+    window.turnstile.execute(turnstileWidgetId);
+  } catch (error) {
+    turnstilePending = null;
+    rejectPending(error);
+  }
+
+  return promise;
+}
+
+function prepareTurnstile() {
+  if (turnstilePending) return;
+  if (turnstileToken && Date.now() - turnstileTokenAt < 240000) return;
+  turnstileToken = null;
+  getTurnstileToken().catch(() => {});
 }
 
 async function api(url, options = {}) {
@@ -215,6 +233,7 @@ async function api(url, options = {}) {
       </section>`;
       $('#back-to-feed').addEventListener('click', backToFeed);
       $('#reply-form').addEventListener('submit', submitReply);
+      prepareTurnstile();
     } catch (error) {
       $('#feed').innerHTML = `<div class="error-state">${escapeHTML(error.message)}<br><button class="sort-button" id="back-error">Вернуться к ленте</button></div>`;
       $('#back-error')?.addEventListener('click', backToFeed);
@@ -234,6 +253,7 @@ async function api(url, options = {}) {
     $('#compose-board').value = state.board || state.boards[0].id;
     $('#compose-error').textContent = '';
     setModal('compose-modal', true);
+    prepareTurnstile();
   }
   async function submitThread(event) {
     event.preventDefault();
