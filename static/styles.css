@@ -13,3 +13,20 @@
 .reply-count{color:var(--muted);font:10px var(--mono)}
 
 .content-section.detail-mode .section-heading,.content-section.detail-mode .toolbar,.content-section.detail-mode .feed-footer{display:none}
+
+/* FACELESS — monochrome graphite palette */
+:root{
+  --bg:#080808;
+  --panel:#111111;
+  --panel-2:#151515;
+  --panel-3:#1c1c1c;
+  --line:#303030;
+  --line-soft:#202020;
+  --text:#f5f5f5;
+  --muted:#888888;
+  --soft:#c4c4c4;
+  --accent:#f5f5f5;
+  --accent-dark:#cccccc;
+  --violet:#aaaaaa;
+}
+.ambient{display:none!important}
