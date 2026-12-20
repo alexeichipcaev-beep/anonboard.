@@ -456,7 +456,7 @@ async function api(url, options = {}) {
         <header class="detail-head"><div class="detail-board">/${escapeHTML(board.id)}/ ${escapeHTML(board.name)}</div><h2>${escapeHTML(thread.title)}</h2><div class="detail-meta"><span>${t('anonymous')}</span><span>·</span><span>${escapeHTML(fullDate(thread.created_at))}</span><span>·</span><span>№ ${thread.id}</span></div></header>
         ${postCard({id:thread.id,body:thread.body,created_at:thread.created_at}, true, 'thread')}
         <div class="reply-heading">${t('answers')} <span class="reply-count">(${data.replies.length})</span></div>
-        <div id="reply-list">${data.replies.length ? data.replies.map(reply => postCard(reply, false, 'reply')).join('') : '<div class="detail-empty">${t('noReplies')}</div>'}</div>
+        <div id="reply-list">${data.replies.length ? data.replies.map(reply => postCard(reply, false, 'reply')).join('') : `<div class="detail-empty">${t('noReplies')}</div>`}</div>
         <form class="reply-form" id="reply-form"><label for="reply-body">${t('yourReply')}</label><textarea id="reply-body" maxlength="3000" minlength="2" required placeholder="${t("replyHint")}"></textarea><div class="reply-form-foot"><span>${t('chars')}</span><button class="primary-button" type="submit"><span>↗</span> ${t('send')}</button></div><div class="form-error" id="reply-error" role="alert"></div></form>
       </section>`;
       $('#back-to-feed').addEventListener('click', backToFeed);
