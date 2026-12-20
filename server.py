@@ -19,6 +19,8 @@ HOST = os.environ.get("HOST", "0.0.0.0")
 PORT = int(os.environ.get("PORT", "8000"))
 ADMIN_TOKEN = os.environ.get("ANONBOARD_ADMIN_TOKEN", "")
 TRUST_PROXY = os.environ.get("ANONBOARD_TRUST_PROXY", "0") == "1"
+TURNSTILE_SECRET_KEY = os.environ.get("TURNSTILE_SECRET_KEY", "").strip()
+TURNSTILE_EXPECTED_HOSTNAME = os.environ.get("TURNSTILE_EXPECTED_HOSTNAME", "faceless-dev-test.onrender.com").strip()
 
 BOARDS = [
     {"id": "b", "name": "Общий", "description": "Разговоры обо всём", "mark": "//"},
@@ -58,6 +60,37 @@ def clean_text(value, max_len):
     return value[:max_len]
 
 
+def verify_turnstile(token):
+    if not TURNSTILE_SECRET_KEY or not isinstance(token, str) or not token:
+        return False
+
+    import urllib.request
+    import urllib.parse
+    import urllib.error
+
+    payload = urllib.parse.urlencode({
+        "secret": TURNSTILE_SECRET_KEY,
+        "response": token,
+    }).encode("utf-8")
+
+    request = urllib.request.Request(
+        "https://challenges.cloudflare.com/turnstile/v0/siteverify",
+        data=payload,
+        headers={"Content-Type": "application/x-www-form-urlencoded"},
+        method="POST",
+    )
+
+    try:
+        with urllib.request.urlopen(request, timeout=8) as response:
+            result = json.loads(response.read(16384).decode("utf-8"))
+        return (
+            result.get("success") is True
+            and result.get("hostname") == TURNSTILE_EXPECTED_HOSTNAME
+        )
+    except (OSError, ValueError, UnicodeError):
+        return False
+
+
 def json_bytes(obj):
     return json.dumps(obj, ensure_ascii=False).encode("utf-8")
 
@@ -76,7 +109,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "no-referrer")
         self.send_header("X-Frame-Options", "DENY")
-        self.send_header("Content-Security-Policy", "default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
+        self.send_header("Content-Security-Policy", "default-src 'self'; style-src 'self'; script-src 'self' https://challenges.cloudflare.com; img-src 'self' data:; connect-src 'self' https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
         self.end_headers()
         self.wfile.write(data)
 
@@ -190,6 +223,8 @@ class Handler(BaseHTTPRequestHandler):
                 data = self.read_json()
             except ValueError as e:
                 return self.send_json(400, {"error": str(e)})
+            if not verify_turnstile(data.get("cf-turnstile-response")):
+                return self.send_json(403, {"error": "Проверка Cloudflare не пройдена. Попробуй ещё раз."})
             board = clean_text(data.get("board"), 16)
             title = clean_text(data.get("title"), 100)
             body = clean_text(data.get("body"), 4000)
@@ -211,6 +246,8 @@ class Handler(BaseHTTPRequestHandler):
                 data = self.read_json()
             except ValueError as e:
                 return self.send_json(400, {"error": str(e)})
+            if not verify_turnstile(data.get("cf-turnstile-response")):
+                return self.send_json(403, {"error": "Проверка Cloudflare не пройдена. Попробуй ещё раз."})
             body = clean_text(data.get("body"), 3000)
             if len(body) < 2:
                 return self.send_json(400, {"error": "Сообщение слишком короткое"})
@@ -230,6 +267,8 @@ class Handler(BaseHTTPRequestHandler):
                 data = self.read_json()
             except ValueError as e:
                 return self.send_json(400, {"error": str(e)})
+            if not verify_turnstile(data.get("cf-turnstile-response")):
+                return self.send_json(403, {"error": "Проверка Cloudflare не пройдена. Попробуй ещё раз."})
             item_type = data.get("type")
             try:
                 item_id = int(data.get("id"))

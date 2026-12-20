@@ -1,5 +1,6 @@
 (() => {
   'use strict';
+const TURNSTILE_SITE_KEY = '0x4AAAAAAG4IO7JZM8bN9FL0';
   const $ = (selector, root = document) => root.querySelector(selector);
   const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
   const state = { boards: [], board: '', sort: 'bumped', query: '', threadId: null, toastTimer: null, searchTimer: null };
@@ -18,13 +19,96 @@
     const date = new Date(raw);
     return Number.isNaN(date.getTime()) ? '' : date.toLocaleString('ru-RU', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
   };
-  async function api(url, options = {}) {
-    const response = await fetch(url, { ...options, headers: { 'Content-Type': 'application/json', ...(options.headers || {}) } });
+let turnstileWidgetId = null;
+let turnstilePending = null;
+
+function getTurnstileToken() {
+  return new Promise((resolve, reject) => {
+    if (!window.turnstile) {
+      reject(new Error('Cloudflare ещё загружается. Попробуй снова.'));
+      return;
+    }
+    if (turnstilePending) {
+      reject(new Error('Проверка уже выполняется.'));
+      return;
+    }
+
+    turnstilePending = { resolve, reject };
+
+    try {
+      if (turnstileWidgetId === null) {
+        turnstileWidgetId = window.turnstile.render(
+          '#turnstile-container',
+          {
+            sitekey: TURNSTILE_SITE_KEY,
+            execution: 'execute',
+            appearance: 'interaction-only',
+            callback: token => {
+              const pending = turnstilePending;
+              turnstilePending = null;
+              if (pending) pending.resolve(token);
+            },
+            'error-callback': () => {
+              const pending = turnstilePending;
+              turnstilePending = null;
+              if (pending) pending.reject(new Error('Ошибка проверки Cloudflare.'));
+            },
+            'expired-callback': () => {
+              const pending = turnstilePending;
+              turnstilePending = null;
+              if (pending) pending.reject(new Error('Проверка истекла. Попробуй снова.'));
+            }
+          }
+        );
+      }
+
+      window.turnstile.execute(turnstileWidgetId);
+    } catch (error) {
+      turnstilePending = null;
+      reject(error);
+    }
+  });
+}
+
+async function api(url, options = {}) {
+  const method = (options.method || 'GET').toUpperCase();
+  const protectedPost = method === 'POST' && (
+    url === '/api/threads' ||
+    url === '/api/reports' ||
+    /^\/api\/threads\/\d+\/replies$/.test(url)
+  );
+
+  let body = options.body;
+  let tokenUsed = false;
+
+  try {
+    if (protectedPost) {
+      const token = await getTurnstileToken();
+      const payload = JSON.parse(body || '{}');
+      body = JSON.stringify({ ...payload, 'cf-turnstile-response': token });
+      tokenUsed = true;
+    }
+
+    const response = await fetch(url, {
+      ...options,
+      body,
+      headers: {
+        'Content-Type': 'application/json',
+        ...(options.headers || {})
+      }
+    });
+
     let data;
     try { data = await response.json(); } catch { data = {}; }
     if (!response.ok) throw new Error(data.error || `Ошибка ${response.status}`);
     return data;
+  } finally {
+    if (tokenUsed && turnstileWidgetId !== null && window.turnstile) {
+      window.turnstile.reset(turnstileWidgetId);
+    }
   }
+}
+
   function showToast(message) {
     const toast = $('#toast');
     toast.textContent = message;
