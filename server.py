@@ -104,7 +104,7 @@ def verify_turnstile(token):
 
 
 def json_bytes(obj):
-    return json.dumps(obj, ensure_ascii=False).encode("utf-8")
+    return json.dumps(obj, ensure_ascii=False, default=str).encode("utf-8")
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -192,7 +192,10 @@ class Handler(BaseHTTPRequestHandler):
                 items = []
                 for r in rows:
                     last = db.execute("SELECT body FROM replies WHERE thread_id=%s AND deleted=0 ORDER BY id DESC LIMIT 1", (r["id"],)).fetchone()
-                    items.append({**dict(r), "last_reply": last["body"] if last else None})
+                    item = dict(r)
+                    item.pop("author_session_id", None)
+                    item["last_reply"] = last["body"] if last else None
+                    items.append(item)
             return self.send_json(200, items)
         match = re.fullmatch(r"/api/threads/(\d+)", path)
         if match:
@@ -212,7 +215,9 @@ class Handler(BaseHTTPRequestHandler):
                     WHERE r.thread_id=%s AND r.deleted=0
                     ORDER BY r.id ASC
                 """, (tid,)).fetchall()
-            return self.send_json(200, {"thread": dict(thread), "replies": [dict(r) for r in replies]})
+            thread_data = dict(thread)
+            thread_data.pop("author_session_id", None)
+            return self.send_json(200, {"thread": thread_data, "replies": [dict(r) for r in replies]})
         if path == "/api/admin/reports":
             if not ADMIN_TOKEN or not secrets.compare_digest(self.headers.get("X-Admin-Token", ""), ADMIN_TOKEN):
                 return self.send_json(403, {"error": "Доступ запрещён"})
