@@ -195,3 +195,66 @@ h1 em,.info-modal h2 em{font-style:normal;color:#aaa}
 .language-options button{display:flex;justify-content:space-between;width:100%;padding:19px 20px;border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--text);font:500 16px var(--sans);cursor:pointer}
 .language-options button:hover{background:var(--panel-3);border-color:#666}
 .language-options button span{color:var(--muted);font:11px var(--mono)}
+
+
+/* Session IDs and reply threading */
+.reply-button {
+  background: transparent;
+  border: 0;
+  color: #aaa;
+  font-size: 12px;
+  padding: 3px 8px;
+}
+.reply-button:hover { color: #fff; }
+.post-quote {
+  margin: 0 0 12px;
+  padding: 9px 12px;
+  border-left: 2px solid #666;
+  background: #151515;
+  border-radius: 0 5px 5px 0;
+}
+.post-quote span {
+  color: #aaa;
+  font: 10px var(--mono);
+}
+.post-quote p {
+  margin: 5px 0 0;
+  color: #999;
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 4.5em;
+  overflow: hidden;
+}
+.reply-quote-editor {
+  margin-bottom: 15px;
+  padding: 10px 12px;
+  border-left: 2px solid #888;
+  background: #191919;
+  border-radius: 0 5px 5px 0;
+}
+.reply-quote-editor-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  color: #aaa;
+  font: 10px var(--mono);
+}
+.reply-quote-editor-head button {
+  background: transparent;
+  border: 0;
+  color: #bbb;
+  font-size: 11px;
+}
+.reply-quote-editor p {
+  margin: 7px 0 0;
+  color: #ccc;
+  font-size: 13px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 5em;
+  overflow: hidden;
+}

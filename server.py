@@ -53,6 +53,18 @@ def init_db():
         db.execute("SELECT 1")
 
 
+def author_fields(data):
+    author_id = clean_text(data.get("author_id"), 4)
+    session_id = clean_text(data.get("author_session_id"), 36)
+    if not author_id and not session_id:
+        return None, None
+    if not re.fullmatch(r"\d{4}", author_id):
+        raise ValueError("Некорректный анонимный ID")
+    if not re.fullmatch(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-5][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}", session_id):
+        raise ValueError("Некорректная сессия")
+    return author_id, session_id
+
+
 def clean_text(value, max_len):
     if not isinstance(value, str):
         return ""
@@ -189,7 +201,17 @@ class Handler(BaseHTTPRequestHandler):
                 thread = db.execute("SELECT * FROM threads WHERE id=%s AND deleted=0", (tid,)).fetchone()
                 if not thread:
                     return self.send_json(404, {"error": "Тема не найдена"})
-                replies = db.execute("SELECT id, thread_id, body, created_at FROM replies WHERE thread_id=%s AND deleted=0 ORDER BY id ASC", (tid,)).fetchall()
+                replies = db.execute("""
+                    SELECT r.id, r.thread_id, r.body, r.created_at, r.author_id,
+                           r.reply_to_id, r.reply_to_thread,
+                           CASE WHEN r.reply_to_thread THEN t.body ELSE target.body END AS reply_to_body,
+                           CASE WHEN r.reply_to_thread THEN t.author_id ELSE target.author_id END AS reply_to_author_id
+                    FROM replies r
+                    JOIN threads t ON t.id = r.thread_id
+                    LEFT JOIN replies target ON target.id = r.reply_to_id
+                    WHERE r.thread_id=%s AND r.deleted=0
+                    ORDER BY r.id ASC
+                """, (tid,)).fetchall()
             return self.send_json(200, {"thread": dict(thread), "replies": [dict(r) for r in replies]})
         if path == "/api/admin/reports":
             if not ADMIN_TOKEN or not secrets.compare_digest(self.headers.get("X-Admin-Token", ""), ADMIN_TOKEN):
@@ -228,13 +250,17 @@ class Handler(BaseHTTPRequestHandler):
             board = clean_text(data.get("board"), 16)
             title = clean_text(data.get("title"), 100)
             body = clean_text(data.get("body"), 4000)
+            try:
+                author_id, author_session_id = author_fields(data)
+            except ValueError as e:
+                return self.send_json(400, {"error": str(e)})
             if board not in BOARD_IDS:
                 return self.send_json(400, {"error": "Выбери существующий раздел"})
             if len(title) < 3 or len(body) < 2:
                 return self.send_json(400, {"error": "Заголовок — минимум 3 символа, сообщение — минимум 2"})
             stamp = now_iso()
             with connect() as db:
-                cur = db.execute("INSERT INTO threads(board,title,body,created_at,bumped_at) VALUES(%s,%s,%s,%s,%s) RETURNING id", (board, title, body, stamp, stamp))
+                cur = db.execute("INSERT INTO threads(board,title,body,created_at,bumped_at,author_id,author_session_id) VALUES(%s,%s,%s,%s,%s,%s,%s) RETURNING id", (board, title, body, stamp, stamp, author_id, author_session_id))
                 tid = cur.fetchone()["id"]
             return self.send_json(201, {"id": tid})
         match = re.fullmatch(r"/api/threads/(\d+)/replies", path)
@@ -249,6 +275,20 @@ class Handler(BaseHTTPRequestHandler):
             if not verify_turnstile(data.get("cf-turnstile-response")):
                 return self.send_json(403, {"error": "Проверка Cloudflare не пройдена. Попробуй ещё раз."})
             body = clean_text(data.get("body"), 3000)
+            try:
+                author_id, author_session_id = author_fields(data)
+            except ValueError as e:
+                return self.send_json(400, {"error": str(e)})
+            reply_to_thread = data.get("reply_to_thread", False)
+            reply_to_id = data.get("reply_to_id")
+            if not isinstance(reply_to_thread, bool):
+                return self.send_json(400, {"error": "Некорректная цель ответа"})
+            try:
+                reply_to_id = int(reply_to_id) if reply_to_id is not None else None
+            except (TypeError, ValueError):
+                return self.send_json(400, {"error": "Некорректная цель ответа"})
+            if reply_to_thread and reply_to_id is not None:
+                return self.send_json(400, {"error": "Некорректная цель ответа"})
             if len(body) < 2:
                 return self.send_json(400, {"error": "Сообщение слишком короткое"})
             tid = int(match.group(1)); stamp = now_iso()
@@ -256,7 +296,11 @@ class Handler(BaseHTTPRequestHandler):
                 exists = db.execute("SELECT id FROM threads WHERE id=%s AND deleted=0", (tid,)).fetchone()
                 if not exists:
                     return self.send_json(404, {"error": "Тема не найдена"})
-                db.execute("INSERT INTO replies(thread_id,body,created_at) VALUES(%s,%s,%s)", (tid, body, stamp))
+                if reply_to_id is not None:
+                    target = db.execute("SELECT id FROM replies WHERE id=%s AND thread_id=%s AND deleted=0", (reply_to_id, tid)).fetchone()
+                    if not target:
+                        return self.send_json(400, {"error": "Ответ, на который ты ссылаешься, не найден"})
+                db.execute("INSERT INTO replies(thread_id,body,created_at,author_id,author_session_id,reply_to_id,reply_to_thread) VALUES(%s,%s,%s,%s,%s,%s,%s)", (tid, body, stamp, author_id, author_session_id, reply_to_id, reply_to_thread))
                 db.execute("UPDATE threads SET replies_count=replies_count+1,bumped_at=%s WHERE id=%s", (stamp, tid))
             return self.send_json(201, {"ok": True})
         if path == "/api/reports":

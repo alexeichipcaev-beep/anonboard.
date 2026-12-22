@@ -3,7 +3,26 @@
 const TURNSTILE_SITE_KEY = '0x4AAAAAAG4IO7JZM8bN9FL0';
   const $ = (selector, root = document) => root.querySelector(selector);
   const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
-  const state = { boards: [], board: '', sort: 'bumped', query: '', threadId: null, toastTimer: null, searchTimer: null };
+  function getSessionIdentity() {
+    const key = 'faceless-session-v1';
+    try {
+      const saved = JSON.parse(sessionStorage.getItem(key) || 'null');
+      if (saved && /^\d{4}$/.test(saved.id) &&
+          /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(saved.token)) {
+        return saved;
+      }
+    } catch {}
+    const bytes = new Uint32Array(1);
+    crypto.getRandomValues(bytes);
+    const identity = {
+      id: String(bytes[0] % 10000).padStart(4, '0'),
+      token: crypto.randomUUID()
+    };
+    try { sessionStorage.setItem(key, JSON.stringify(identity)); } catch {}
+    return identity;
+  }
+  const sessionIdentity = getSessionIdentity();
+  const state = { boards: [], board: '', sort: 'bumped', query: '', threadId: null, threadData: null, replyTo: null, toastTimer: null, searchTimer: null };
   const savedLanguage = localStorage.getItem('faceless-language');
   const language = { current: ['en', 'pl', 'ru'].includes(savedLanguage) ? savedLanguage : 'en' };
   const translations = {
@@ -17,7 +36,7 @@ const TURNSTILE_SITE_KEY = '0x4AAAAAAG4IO7JZM8bN9FL0';
       noReplies:'No replies yet. Be the first to write one.', yourReply:'YOUR REPLY / ANONYMOUS',
       replyHint:'Add something to the conversation…', chars:'up to 3000 characters · no profile',
       send:'Send', report:'⚑ Report', backFeed:'Back to feed',
-      posted:'Topic published. Welcome to the conversation.', promptReport:'Why are you reporting this?\\nFor example: spam, harassment, threats, personal information.', authorName:'Anonymous', serverUnavailable:'Server unavailable:', replyAdded:'Reply added anonymously.',
+      posted:'Topic published. Welcome to the conversation.', promptReport:'Why are you reporting this?\\nFor example: spam, harassment, threats, personal information.', authorName:'Anonymous', reply:'↩ Reply', replyingTo:'REPLYING TO', cancelReply:'Cancel', serverUnavailable:'Server unavailable:', replyAdded:'Reply added anonymously.',
       reportPrompt:'Why are you reporting this?\nFor example: spam, harassment, threats, personal information.',
       other:'Other', reportSent:'Report sent to moderation. Thank you.',
       justNow:'just now', minutes:'min. ago', hours:'hr. ago',
@@ -35,7 +54,7 @@ const TURNSTILE_SITE_KEY = '0x4AAAAAAG4IO7JZM8bN9FL0';
       noReplies:'Nikt jeszcze nie odpowiedział. Napisz pierwszy.', yourReply:'TWOJA ODPOWIEDŹ / ANONIMOWO',
       replyHint:'Dodaj coś do rozmowy…', chars:'do 3000 znaków · bez profilu',
       send:'Wyślij', report:'⚑ Zgłoś', backFeed:'Wróć do dyskusji',
-      posted:'Temat opublikowany. Dołącz do rozmowy.', promptReport:'Dlaczego zgłaszasz ten wpis?\\nNa przykład: spam, nękanie, groźby, dane osobowe.', authorName:'Anonim', serverUnavailable:'Serwer jest niedostępny:', replyAdded:'Dodano anonimową odpowiedź.',
+      posted:'Temat opublikowany. Dołącz do rozmowy.', promptReport:'Dlaczego zgłaszasz ten wpis?\\nNa przykład: spam, nękanie, groźby, dane osobowe.', authorName:'Anonim', reply:'↩ Odpowiedz', replyingTo:'ODPOWIEDŹ DO', cancelReply:'Anuluj', serverUnavailable:'Serwer jest niedostępny:', replyAdded:'Dodano anonimową odpowiedź.',
       reportPrompt:'Dlaczego zgłaszasz ten wpis?\nNa przykład: spam, nękanie, groźby, dane osobowe.',
       other:'Inne', reportSent:'Zgłoszenie wysłane do moderacji. Dziękujemy.',
       justNow:'przed chwilą', minutes:'min temu', hours:'godz. temu',
@@ -53,7 +72,7 @@ const TURNSTILE_SITE_KEY = '0x4AAAAAAG4IO7JZM8bN9FL0';
       noReplies:'Пока нет ответов. Стань первым, кто напишет.', yourReply:'ТВОЙ ОТВЕТ / АНОНИМНО',
       replyHint:'Добавь что-нибудь к разговору…', chars:'до 3000 символов · без профиля',
       send:'Отправить', report:'⚑ Пожаловаться', backFeed:'Вернуться к ленте',
-      posted:'Тема опубликована. Добро пожаловать в разговор.', promptReport:'Почему ты жалуешься?\\nНапример: спам, травля, угрозы, личные данные.', authorName:'Аноним', serverUnavailable:'Сервер пока недоступен:', replyAdded:'Ответ добавлен анонимно.',
+      posted:'Тема опубликована. Добро пожаловать в разговор.', promptReport:'Почему ты жалуешься?\\nНапример: спам, травля, угрозы, личные данные.', authorName:'Аноним', reply:'↩ Ответить', replyingTo:'ОТВЕТ НА', cancelReply:'Отмена', serverUnavailable:'Сервер пока недоступен:', replyAdded:'Ответ добавлен анонимно.',
       reportPrompt:'Почему ты жалуешься?\nНапример: спам, травля, угрозы, личные данные.',
       other:'Другое', reportSent:'Жалоба отправлена модератору. Спасибо.',
       justNow:'только что', minutes:'мин. назад', hours:'ч. назад',
@@ -390,13 +409,16 @@ async function api(url, options = {}) {
     state.boards = await api('/api/boards');
     renderBoards();
   }
+  function authorLabel(post) {
+    return post.author_id ? `${t('authorName')} #${escapeHTML(post.author_id)}` : t('authorName');
+  }
   function threadCard(thread) {
     const board = boardInfo(thread.board);
     const excerpt = thread.last_reply || thread.body;
     return `<article class="thread-card" data-thread="${thread.id}" tabindex="0" role="button" aria-label="${t("discussion")}: ${escapeHTML(thread.title)}">
       <div class="thread-icon">${escapeHTML(board.mark)}</div>
       <div class="thread-main">
-        <div class="thread-meta"><span class="thread-board">/${escapeHTML(board.id)}/ ${escapeHTML(board.name)}</span><span class="meta-sep">·</span><span>${t("anonymous")}</span><span class="meta-sep">·</span><span>${escapeHTML(shortDate(thread.created_at))}</span></div>
+        <div class="thread-meta"><span class="thread-board">/${escapeHTML(board.id)}/ ${escapeHTML(board.name)}</span><span class="meta-sep">·</span><span>${authorLabel(thread)}</span><span class="meta-sep">·</span><span>${escapeHTML(shortDate(thread.created_at))}</span></div>
         <h3 class="thread-title">${escapeHTML(thread.title)}</h3>
         <p class="thread-excerpt">${escapeHTML(excerpt)}</p>
         <div class="thread-stats"><span class="reply-stat"><svg viewBox="0 0 16 16"><path d="M2 3.5h12v8H7l-3.5 2v-2H2z"/></svg>${thread.replies_count} ${t("replies")}</span><span>№ ${thread.id}</span></div>
@@ -428,11 +450,14 @@ async function api(url, options = {}) {
     }
   }
   function postCard(post, isOP = false, type = 'reply') {
+    const quote = !isOP && (post.reply_to_thread || post.reply_to_id)
+      ? `<div class="post-quote"><span>${t('replyingTo')} · ${escapeHTML(post.reply_to_author_id ? `${t('authorName')} #${post.reply_to_author_id}` : t('authorName'))}</span><p>${escapeHTML(post.reply_to_body || '')}</p></div>`
+      : '';
     return `<article class="post-card">
       <div class="post-avatar">${isOP ? 'OP' : 'AN'}</div>
-      <div class="post-content"><div class="post-head"><span class="post-author">${t('authorName')}</span>${isOP ? `<span class="op-badge">${t('author')}</span>` : ''}<span class="post-date">${escapeHTML(fullDate(post.created_at))}</span></div>
-      <div class="post-body">${escapeHTML(post.body)}</div>
-      <div class="post-actions"><button class="report-button" data-report-type="${type}" data-report-id="${post.id}">${t('report')}</button></div></div>
+      <div class="post-content"><div class="post-head"><span class="post-author">${authorLabel(post)}</span>${isOP ? `<span class="op-badge">${t('author')}</span>` : ''}<span class="post-date">${escapeHTML(fullDate(post.created_at))}</span></div>
+      ${quote}<div class="post-body">${escapeHTML(post.body)}</div>
+      <div class="post-actions"><button class="reply-button" data-reply-type="${type}" data-reply-id="${post.id}">${t('reply')}</button><button class="report-button" data-report-type="${type}" data-report-id="${post.id}">${t('report')}</button></div></div>
     </article>`;
   }
   async function openThread(id, updateHash = true) {
@@ -447,17 +472,19 @@ async function api(url, options = {}) {
     try {
       const data = await api(`/api/threads/${state.threadId}`);
       const thread = data.thread;
+      state.threadData = data;
+      state.replyTo = null;
       state.board = thread.board;
       updateNavState();
       const board = boardInfo(thread.board);
       $('#thread-count').textContent = `${t('discussion').toUpperCase()} № ${thread.id}`;
       $('#feed').innerHTML = `<section class="thread-view">
         <button class="back-link" id="back-to-feed">${t('back')}</button>
-        <header class="detail-head"><div class="detail-board">/${escapeHTML(board.id)}/ ${escapeHTML(board.name)}</div><h2>${escapeHTML(thread.title)}</h2><div class="detail-meta"><span>${t('anonymous')}</span><span>·</span><span>${escapeHTML(fullDate(thread.created_at))}</span><span>·</span><span>№ ${thread.id}</span></div></header>
-        ${postCard({id:thread.id,body:thread.body,created_at:thread.created_at}, true, 'thread')}
+        <header class="detail-head"><div class="detail-board">/${escapeHTML(board.id)}/ ${escapeHTML(board.name)}</div><h2>${escapeHTML(thread.title)}</h2><div class="detail-meta"><span>${authorLabel(thread)}</span><span>·</span><span>${escapeHTML(fullDate(thread.created_at))}</span><span>·</span><span>№ ${thread.id}</span></div></header>
+        ${postCard({id:thread.id,body:thread.body,created_at:thread.created_at,author_id:thread.author_id}, true, 'thread')}
         <div class="reply-heading">${t('answers')} <span class="reply-count">(${data.replies.length})</span></div>
         <div id="reply-list">${data.replies.length ? data.replies.map(reply => postCard(reply, false, 'reply')).join('') : `<div class="detail-empty">${t('noReplies')}</div>`}</div>
-        <form class="reply-form" id="reply-form"><label for="reply-body">${t('yourReply')}</label><textarea id="reply-body" maxlength="3000" minlength="2" required placeholder="${t("replyHint")}"></textarea><div class="reply-form-foot"><span>${t('chars')}</span><button class="primary-button" type="submit"><span>↗</span> ${t('send')}</button></div><div class="form-error" id="reply-error" role="alert"></div></form>
+        <form class="reply-form" id="reply-form"><div id="reply-quote-editor" class="reply-quote-editor" hidden></div><label for="reply-body">${t('yourReply')}</label><textarea id="reply-body" maxlength="3000" minlength="2" required placeholder="${t("replyHint")}"></textarea><div class="reply-form-foot"><span>${t('chars')}</span><button class="primary-button" type="submit"><span>↗</span> ${t('send')}</button></div><div class="form-error" id="reply-error" role="alert"></div></form>
       </section>`;
       $('#back-to-feed').addEventListener('click', backToFeed);
       $('#reply-form').addEventListener('submit', submitReply);
@@ -489,7 +516,7 @@ async function api(url, options = {}) {
     button.disabled = true;
     $('#compose-error').textContent = '';
     try {
-      const result = await api('/api/threads', { method: 'POST', body: JSON.stringify({ board: $('#compose-board').value, title: $('#compose-title-input').value, body: $('#compose-body').value }) });
+      const result = await api('/api/threads', { method: 'POST', body: JSON.stringify({ board: $('#compose-board').value, title: $('#compose-title-input').value, body: $('#compose-body').value, author_id: sessionIdentity.id, author_session_id: sessionIdentity.token }) });
       setModal('compose-modal', false);
       event.currentTarget.reset();
       showToast(t('posted'));
@@ -509,8 +536,9 @@ async function api(url, options = {}) {
     button.disabled = true;
     $('#reply-error').textContent = '';
     try {
-      await api(`/api/threads/${state.threadId}/replies`, { method: 'POST', body: JSON.stringify({ body: input.value }) });
+      await api(`/api/threads/${state.threadId}/replies`, { method: 'POST', body: JSON.stringify({ body: input.value, author_id: sessionIdentity.id, author_session_id: sessionIdentity.token, reply_to_id: state.replyTo && !state.replyTo.isThread ? state.replyTo.id : null, reply_to_thread: !!(state.replyTo && state.replyTo.isThread) }) });
       showToast(t('replyAdded'));
+      state.replyTo = null;
       await openThread(state.threadId, false);
     } catch (error) { $('#reply-error').textContent = error.message; }
     finally { button.disabled = false; }
@@ -548,6 +576,28 @@ async function api(url, options = {}) {
     }
   }
   document.addEventListener('click', event => {
+    const cancelReply = event.target.closest('[data-cancel-reply]');
+    if (cancelReply) {
+      state.replyTo = null;
+      $('#reply-quote-editor').hidden = true;
+      $('#reply-quote-editor').innerHTML = '';
+      return;
+    }
+    const replyButton = event.target.closest('[data-reply-type]');
+    if (replyButton) {
+      if (!state.threadData) return;
+      const isThread = replyButton.dataset.replyType === 'thread';
+      const target = isThread
+        ? state.threadData.thread
+        : state.threadData.replies.find(item => Number(item.id) === Number(replyButton.dataset.replyId));
+      if (!target) return;
+      state.replyTo = { id: Number(target.id), isThread, body: target.body, author: authorLabel(target) };
+      const editor = $('#reply-quote-editor');
+      editor.innerHTML = `<div class="reply-quote-editor-head">${t('replyingTo')} · ${escapeHTML(state.replyTo.author)}<button type="button" data-cancel-reply>${t('cancelReply')}</button></div><p>${escapeHTML(target.body)}</p>`;
+      editor.hidden = false;
+      $('#reply-body').focus();
+      return;
+    }
     const board = event.target.closest('[data-board]');
     if (board) { setBoard(board.dataset.board); return; }
     const thread = event.target.closest('[data-thread]');
